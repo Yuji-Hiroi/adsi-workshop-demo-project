@@ -41,8 +41,8 @@ export function useLogout() {
   return useMutation({
     mutationFn: () => logout(),
     onSuccess: () => {
-      queryClient.clear();
       router.push("/login");
+      queryClient.clear();
     },
   });
 }
