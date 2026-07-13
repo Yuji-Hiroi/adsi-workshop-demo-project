@@ -269,6 +269,7 @@ Error (409): 同部署に既に上長がいる
 |---------|------|------|------|
 | POST | `/api/attendance/clock-in` | 出勤打刻 | 全ロール |
 | POST | `/api/attendance/clock-out` | 退勤打刻 | 全ロール |
+| PATCH | `/api/attendance/{id}/memo` | メモ編集（翌日05:00まで本人のみ） | 全ロール |
 | GET | `/api/attendance/today` | 当日の打刻状態 | 全ロール |
 | GET | `/api/attendance/history` | 自分の勤怠履歴 | 全ロール |
 | GET | `/api/attendance/team` | 自部署メンバーの勤怠 | 上長 |
@@ -278,7 +279,13 @@ Error (409): 同部署に既に上長がいる
 
 出勤打刻。サーバー時刻で記録する。
 
-Request: ボディなし
+Request:
+```json
+{
+  "employeeId": "uuid",
+  "memo": "リモートワーク"  // 任意、最大255文字
+}
+```
 
 Response (201):
 ```json
@@ -287,7 +294,9 @@ Response (201):
   "workDate": "2026-06-16",
   "clockIn": "2026-06-16T00:00:00Z",
   "clockOut": null,
-  "corrected": false
+  "corrected": false,
+  "clockInMemo": "リモートワーク",
+  "clockOutMemo": null
 }
 ```
 
@@ -297,7 +306,13 @@ Error (409): 出勤中（未退勤）のレコードが既にある（ATT-04）
 
 退勤打刻。出勤中のレコードの `clockOut` を更新する。
 
-Request: ボディなし
+Request:
+```json
+{
+  "employeeId": "uuid",
+  "memo": "定時退勤"  // 任意、最大255文字
+}
+```
 
 Response (200):
 ```json
@@ -306,11 +321,31 @@ Response (200):
   "workDate": "2026-06-16",
   "clockIn": "2026-06-16T00:00:00Z",
   "clockOut": "2026-06-16T09:00:00Z",
-  "corrected": false
+  "corrected": false,
+  "clockInMemo": "リモートワーク",
+  "clockOutMemo": "定時退勤"
 }
 ```
 
 Error (409): 出勤中のレコードがない（ATT-05）
+
+### PATCH /api/attendance/{id}/memo
+
+打刻記録のメモを編集する。打刻日翌日 05:00 (JST) まで本人のみ可能。
+
+Request:
+```json
+{
+  "employeeId": "uuid",
+  "clockInMemo": "直行",
+  "clockOutMemo": "直帰"
+}
+```
+
+Response (200): AttendanceRecordResponse
+
+Error (403): 編集期限切れ or 他人のレコード
+Error (404): レコードが存在しない
 
 ### GET /api/attendance/today
 

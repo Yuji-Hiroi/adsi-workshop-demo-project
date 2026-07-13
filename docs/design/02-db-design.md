@@ -92,6 +92,8 @@ CREATE INDEX idx_employees_role ON employees(role);
 | work_date | date | NOT NULL | 勤務日 |
 | clock_in | timestamp with time zone | NOT NULL | 出勤時刻 |
 | clock_out | timestamp with time zone | | 退勤時刻（null = 出勤中） |
+| clock_in_memo | varchar(255) | | 出勤時メモ（備考） |
+| clock_out_memo | varchar(255) | | 退勤時メモ（備考） |
 | corrected | boolean | NOT NULL, DEFAULT false | 修正済みフラグ |
 | version | bigint | NOT NULL, DEFAULT 0 | 楽観ロック |
 | created_at | timestamp with time zone | NOT NULL | 作成日時 |
@@ -104,6 +106,8 @@ CREATE TABLE attendance_records (
     work_date DATE NOT NULL,
     clock_in TIMESTAMP WITH TIME ZONE NOT NULL,
     clock_out TIMESTAMP WITH TIME ZONE,
+    clock_in_memo VARCHAR(255),
+    clock_out_memo VARCHAR(255),
     corrected BOOLEAN NOT NULL DEFAULT false,
     version BIGINT NOT NULL DEFAULT 0,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL,
@@ -190,10 +194,12 @@ CREATE INDEX idx_attendance_corrections_status ON attendance_corrections(status)
      │ work_date                   │   │ requester_id (FK → employees)        │
      │ clock_in                    │   │ approver_id (FK → employees)         │
      │ clock_out                   │0..1│ target_date                          │
-     │ corrected                   │◄──│ corrected_clock_in                   │
-     │ version                     │ N │ corrected_clock_out                  │
-     │ created_at                  │   │ reason                               │
-     │ updated_at                  │   │ status                               │
+     │ clock_in_memo               │◄──│ corrected_clock_in                   │
+     │ clock_out_memo              │ N │ corrected_clock_out                  │
+     │ corrected                   │   │ reason                               │
+     │ version                     │   │ status                               │
+     │ created_at                  │   │ version                              │
+     │ updated_at                  │   │ created_at                           │
      └─────────────────────────────┘   │ version                              │
                                        │ created_at                           │
                                        │ updated_at                           │
@@ -233,6 +239,7 @@ CREATE INDEX idx_attendance_corrections_status ON attendance_corrections(status)
 | `V2__create_employees.sql` | employees テーブル + インデックス |
 | `V3__create_attendance_records.sql` | attendance_records テーブル + インデックス |
 | `V4__create_attendance_corrections.sql` | attendance_corrections テーブル + インデックス |
+| `V5__add_memo_columns.sql` | attendance_records にメモカラム追加 |
 
 ### 初期データ（dev / test のみ）
 
