@@ -101,6 +101,44 @@ class AttendanceServiceTest {
         }
 
         @Test
+        @DisplayName("出勤打刻時にメモが保存される")
+        void clockIn_withMemo_setsMemoOnRecord() {
+            // Arrange
+            when(employeeRepository.findById(employee.getId())).thenReturn(Optional.of(employee));
+            when(attendanceRepository.save(any(AttendanceRecord.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+            lenient().when(attendanceRepository.findByEmployeeIdAndWorkDateAndClockOutIsNull(employee.getId(), TODAY_TOKYO))
+                    .thenReturn(Optional.empty());
+
+            // Act
+            var result = service.clockIn(employee.getId(), "リモートワーク");
+
+            // Assert
+            assertThat(result.clockInMemo()).isEqualTo("リモートワーク");
+
+            var captor = ArgumentCaptor.forClass(AttendanceRecord.class);
+            verify(attendanceRepository).save(captor.capture());
+            assertThat(captor.getValue().getClockInMemo()).isEqualTo("リモートワーク");
+        }
+
+        @Test
+        @DisplayName("出勤打刻時にメモなしでも正常に動作する")
+        void clockIn_withoutMemo_setsNullMemo() {
+            // Arrange
+            when(employeeRepository.findById(employee.getId())).thenReturn(Optional.of(employee));
+            when(attendanceRepository.save(any(AttendanceRecord.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+            lenient().when(attendanceRepository.findByEmployeeIdAndWorkDateAndClockOutIsNull(employee.getId(), TODAY_TOKYO))
+                    .thenReturn(Optional.empty());
+
+            // Act
+            var result = service.clockIn(employee.getId(), null);
+
+            // Assert
+            assertThat(result.clockInMemo()).isNull();
+        }
+
+        @Test
         @DisplayName("既に出勤中の場合は409エラーで二重打刻を拒否する")
         void clockIn_alreadyClockedIn_throwsConflict() {
             // Arrange
@@ -149,6 +187,28 @@ class AttendanceServiceTest {
         }
 
         @Test
+        @DisplayName("退勤打刻時にメモが保存される")
+        void clockOut_withMemo_setsMemoOnRecord() {
+            // Arrange
+            var openRecord = AttendanceRecord.builder()
+                    .id(UUID.randomUUID())
+                    .employee(employee)
+                    .workDate(TODAY_TOKYO)
+                    .clockIn(Instant.parse("2025-01-14T23:00:00Z"))
+                    .build();
+            when(attendanceRepository.findByEmployeeIdAndWorkDateAndClockOutIsNull(employee.getId(), TODAY_TOKYO))
+                    .thenReturn(Optional.of(openRecord));
+            when(attendanceRepository.save(any(AttendanceRecord.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+
+            // Act
+            var result = service.clockOut(employee.getId(), "早退: 体調不良");
+
+            // Assert
+            assertThat(result.clockOutMemo()).isEqualTo("早退: 体調不良");
+        }
+
+        @Test
         @DisplayName("出勤中レコードがない場合は409エラー")
         void clockOut_noClockedIn_throwsConflict() {
             // Arrange
@@ -159,6 +219,82 @@ class AttendanceServiceTest {
             assertThatThrownBy(() -> service.clockOut(employee.getId()))
                     .isInstanceOf(ResponseStatusException.class)
                     .hasMessageContaining("No active clock-in found");
+        }
+    }
+
+    @Nested
+    @DisplayName("メモ編集")
+    class UpdateMemo {
+
+        @Test
+        @DisplayName("期限内の自分のレコードのメモを編集できる")
+        void updateMemo_withinDeadline_updatesSuccessfully() {
+            // Arrange
+            var recordId = UUID.randomUUID();
+            var record = AttendanceRecord.builder()
+                    .id(recordId)
+                    .employee(employee)
+                    .workDate(TODAY_TOKYO)
+                    .clockIn(Instant.parse("2025-01-14T23:00:00Z"))
+                    .clockOut(Instant.parse("2025-01-15T08:00:00Z"))
+                    .build();
+            when(attendanceRepository.findById(recordId)).thenReturn(Optional.of(record));
+            when(attendanceRepository.save(any(AttendanceRecord.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+
+            // Act
+            var result = service.updateMemo(recordId, employee.getId(), "直行直帰", "定時退勤");
+
+            // Assert
+            assertThat(result.clockInMemo()).isEqualTo("直行直帰");
+            assertThat(result.clockOutMemo()).isEqualTo("定時退勤");
+        }
+
+        @Test
+        @DisplayName("期限切れ（翌日05:00以降）のレコードは編集不可")
+        void updateMemo_afterDeadline_throwsForbidden() {
+            // Arrange: workDate = 1/14, 現在時刻 = 1/15 00:00 (JST) = 1/14 15:00 UTC
+            // → deadline = 1/15 05:00 JST = 1/14 20:00 UTC
+            // → FIXED_INSTANT (1/15 00:00 UTC = 1/15 09:00 JST) は deadline 後
+            var recordId = UUID.randomUUID();
+            var record = AttendanceRecord.builder()
+                    .id(recordId)
+                    .employee(employee)
+                    .workDate(LocalDate.of(2025, 1, 14))
+                    .clockIn(Instant.parse("2025-01-13T23:00:00Z"))
+                    .clockOut(Instant.parse("2025-01-14T08:00:00Z"))
+                    .build();
+            when(attendanceRepository.findById(recordId)).thenReturn(Optional.of(record));
+
+            // Act & Assert
+            assertThatThrownBy(() -> service.updateMemo(recordId, employee.getId(), "修正", null))
+                    .isInstanceOf(ResponseStatusException.class)
+                    .hasMessageContaining("edit deadline");
+        }
+
+        @Test
+        @DisplayName("他人のレコードは編集不可")
+        void updateMemo_notOwnRecord_throwsForbidden() {
+            // Arrange
+            var otherEmployee = Employee.builder()
+                    .id(UUID.randomUUID())
+                    .name("他人")
+                    .email("other@example.com")
+                    .password("hashed")
+                    .department(department)
+                    .build();
+            var recordId = UUID.randomUUID();
+            var record = AttendanceRecord.builder()
+                    .id(recordId)
+                    .employee(otherEmployee)
+                    .workDate(TODAY_TOKYO)
+                    .clockIn(Instant.parse("2025-01-14T23:00:00Z"))
+                    .build();
+            when(attendanceRepository.findById(recordId)).thenReturn(Optional.of(record));
+
+            // Act & Assert
+            assertThatThrownBy(() -> service.updateMemo(recordId, employee.getId(), "改ざん", null))
+                    .isInstanceOf(ResponseStatusException.class);
         }
     }
 
