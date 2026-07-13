@@ -40,10 +40,26 @@ export function TodayRecords() {
           >
             <div className="flex items-center gap-3">
               <span className="font-medium">{formatTime(record.clockIn)}</span>
+              {record.clockInMemo && (
+                <span
+                  className="text-xs text-muted-foreground truncate max-w-[120px]"
+                  title={record.clockInMemo}
+                >
+                  ({record.clockInMemo})
+                </span>
+              )}
               <span className="text-muted-foreground">~</span>
               <span className="font-medium">
                 {record.clockOut ? formatTime(record.clockOut) : "--:--"}
               </span>
+              {record.clockOutMemo && (
+                <span
+                  className="text-xs text-muted-foreground truncate max-w-[120px]"
+                  title={record.clockOutMemo}
+                >
+                  ({record.clockOutMemo})
+                </span>
+              )}
             </div>
             {record.corrected && <Badge variant="outline">修正済み</Badge>}
           </div>

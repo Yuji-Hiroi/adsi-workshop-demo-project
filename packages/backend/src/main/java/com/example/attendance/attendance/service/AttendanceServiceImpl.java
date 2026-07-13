@@ -25,6 +25,7 @@ import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -34,6 +35,9 @@ import java.util.stream.Collectors;
 @Service
 @Transactional(readOnly = true)
 public class AttendanceServiceImpl implements AttendanceService {
+
+    private static final ZoneId ZONE_TOKYO = ZoneId.of("Asia/Tokyo");
+    private static final int MEMO_EDIT_DEADLINE_HOUR = 5;
 
     private final AttendanceRecordRepository attendanceRepository;
     private final EmployeeRepository employeeRepository;
@@ -50,7 +54,7 @@ public class AttendanceServiceImpl implements AttendanceService {
 
     @Override
     @Transactional
-    public AttendanceRecordResponse clockIn(UUID employeeId) {
+    public AttendanceRecordResponse clockIn(UUID employeeId, String memo) {
         var employee = findEmployeeOrThrow(employeeId);
         var today = LocalDate.now(clock);
 
@@ -65,6 +69,7 @@ public class AttendanceServiceImpl implements AttendanceService {
                 .employee(employee)
                 .workDate(today)
                 .clockIn(now)
+                .clockInMemo(memo)
                 .corrected(false)
                 .build();
 
@@ -75,14 +80,38 @@ public class AttendanceServiceImpl implements AttendanceService {
 
     @Override
     @Transactional
-    public AttendanceRecordResponse clockOut(UUID employeeId) {
+    public AttendanceRecordResponse clockOut(UUID employeeId, String memo) {
         var today = LocalDate.now(clock);
         var record = attendanceRepository.findByEmployeeIdAndWorkDateAndClockOutIsNull(employeeId, today)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "No active clock-in found"));
 
         record.setClockOut(Instant.now(clock));
+        record.setClockOutMemo(memo);
         var saved = attendanceRepository.save(record);
         log.info("Clock-out recorded for employee={} at={}", employeeId, saved.getClockOut());
+        return AttendanceRecordResponse.from(saved);
+    }
+
+    @Override
+    @Transactional
+    public AttendanceRecordResponse updateMemo(UUID recordId, UUID employeeId, String clockInMemo, String clockOutMemo) {
+        var record = attendanceRepository.findById(recordId)
+                .orElseThrow(() -> new EntityNotFoundException("Record not found: " + recordId));
+
+        if (!record.getEmployee().getId().equals(employeeId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cannot edit another employee's record");
+        }
+
+        var deadline = record.getWorkDate().plusDays(1).atTime(MEMO_EDIT_DEADLINE_HOUR, 0)
+                .atZone(ZONE_TOKYO).toInstant();
+        if (Instant.now(clock).isAfter(deadline)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Memo edit deadline has passed");
+        }
+
+        record.setClockInMemo(clockInMemo);
+        record.setClockOutMemo(clockOutMemo);
+        var saved = attendanceRepository.save(record);
+        log.info("Memo updated for record={}", recordId);
         return AttendanceRecordResponse.from(saved);
     }
 

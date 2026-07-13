@@ -28,11 +28,16 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import org.springframework.http.MediaType;
 
 @WebMvcTest(
     controllers = AttendanceController.class,
@@ -65,44 +70,81 @@ class AttendanceControllerTest {
     private static final UUID EMPLOYEE_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
 
     @Test
-    @DisplayName("POST /api/attendance/clock-in は201を返す")
-    void clockIn_validRequest_returns201() throws Exception {
+    @DisplayName("POST /api/attendance/clock-in にメモ付きJSONで201を返す")
+    void clockIn_withMemoBody_returns201() throws Exception {
         // Arrange
         var response = new AttendanceRecordResponse(
                 UUID.randomUUID(),
                 LocalDate.of(2025, 1, 15),
                 Instant.parse("2025-01-15T00:00:00Z"),
                 null,
-                false
+                false,
+                "リモートワーク",
+                null
         );
-        when(attendanceService.clockIn(EMPLOYEE_ID)).thenReturn(response);
+        when(attendanceService.clockIn(EMPLOYEE_ID, "リモートワーク")).thenReturn(response);
 
         // Act & Assert
         mockMvc.perform(post("/api/attendance/clock-in")
-                        .param("employeeId", EMPLOYEE_ID.toString()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"employeeId":"%s","memo":"リモートワーク"}
+                            """.formatted(EMPLOYEE_ID)))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.workDate").value("2025-01-15"))
-                .andExpect(jsonPath("$.clockOut").doesNotExist());
+                .andExpect(jsonPath("$.clockInMemo").value("リモートワーク"));
     }
 
     @Test
-    @DisplayName("POST /api/attendance/clock-out は200を返す")
-    void clockOut_validRequest_returns200() throws Exception {
+    @DisplayName("POST /api/attendance/clock-out にメモ付きJSONで200を返す")
+    void clockOut_withMemoBody_returns200() throws Exception {
         // Arrange
         var response = new AttendanceRecordResponse(
                 UUID.randomUUID(),
                 LocalDate.of(2025, 1, 15),
                 Instant.parse("2025-01-14T23:00:00Z"),
                 Instant.parse("2025-01-15T08:00:00Z"),
-                false
+                false,
+                null,
+                "体調不良で早退"
         );
-        when(attendanceService.clockOut(EMPLOYEE_ID)).thenReturn(response);
+        when(attendanceService.clockOut(EMPLOYEE_ID, "体調不良で早退")).thenReturn(response);
 
         // Act & Assert
         mockMvc.perform(post("/api/attendance/clock-out")
-                        .param("employeeId", EMPLOYEE_ID.toString()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"employeeId":"%s","memo":"体調不良で早退"}
+                            """.formatted(EMPLOYEE_ID)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.clockOut").exists());
+                .andExpect(jsonPath("$.clockOutMemo").value("体調不良で早退"));
+    }
+
+    @Test
+    @DisplayName("PATCH /api/attendance/{id}/memo でメモを更新できる")
+    void updateMemo_validRequest_returns200() throws Exception {
+        // Arrange
+        var recordId = UUID.randomUUID();
+        var response = new AttendanceRecordResponse(
+                recordId,
+                LocalDate.of(2025, 1, 15),
+                Instant.parse("2025-01-15T00:00:00Z"),
+                Instant.parse("2025-01-15T08:00:00Z"),
+                false,
+                "直行",
+                "直帰"
+        );
+        when(attendanceService.updateMemo(eq(recordId), eq(EMPLOYEE_ID), eq("直行"), eq("直帰")))
+                .thenReturn(response);
+
+        // Act & Assert
+        mockMvc.perform(patch("/api/attendance/{id}/memo", recordId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"employeeId":"%s","clockInMemo":"直行","clockOutMemo":"直帰"}
+                            """.formatted(EMPLOYEE_ID)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.clockInMemo").value("直行"))
+                .andExpect(jsonPath("$.clockOutMemo").value("直帰"));
     }
 
     @Test
