@@ -70,51 +70,6 @@ class AttendanceControllerTest {
     private static final UUID EMPLOYEE_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
 
     @Test
-    @DisplayName("POST /api/attendance/clock-in は201を返す")
-    void clockIn_validRequest_returns201() throws Exception {
-        // Arrange
-        var response = new AttendanceRecordResponse(
-                UUID.randomUUID(),
-                LocalDate.of(2025, 1, 15),
-                Instant.parse("2025-01-15T00:00:00Z"),
-                null,
-                false,
-                null,
-                null
-        );
-        when(attendanceService.clockIn(EMPLOYEE_ID)).thenReturn(response);
-
-        // Act & Assert
-        mockMvc.perform(post("/api/attendance/clock-in")
-                        .param("employeeId", EMPLOYEE_ID.toString()))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.workDate").value("2025-01-15"))
-                .andExpect(jsonPath("$.clockOut").doesNotExist());
-    }
-
-    @Test
-    @DisplayName("POST /api/attendance/clock-out は200を返す")
-    void clockOut_validRequest_returns200() throws Exception {
-        // Arrange
-        var response = new AttendanceRecordResponse(
-                UUID.randomUUID(),
-                LocalDate.of(2025, 1, 15),
-                Instant.parse("2025-01-14T23:00:00Z"),
-                Instant.parse("2025-01-15T08:00:00Z"),
-                false,
-                null,
-                null
-        );
-        when(attendanceService.clockOut(EMPLOYEE_ID)).thenReturn(response);
-
-        // Act & Assert
-        mockMvc.perform(post("/api/attendance/clock-out")
-                        .param("employeeId", EMPLOYEE_ID.toString()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.clockOut").exists());
-    }
-
-    @Test
     @DisplayName("POST /api/attendance/clock-in にメモ付きJSONで201を返す")
     void clockIn_withMemoBody_returns201() throws Exception {
         // Arrange

@@ -36,6 +36,9 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class AttendanceServiceImpl implements AttendanceService {
 
+    private static final ZoneId ZONE_TOKYO = ZoneId.of("Asia/Tokyo");
+    private static final int MEMO_EDIT_DEADLINE_HOUR = 5;
+
     private final AttendanceRecordRepository attendanceRepository;
     private final EmployeeRepository employeeRepository;
     private final Clock clock;
@@ -47,12 +50,6 @@ public class AttendanceServiceImpl implements AttendanceService {
         this.attendanceRepository = attendanceRepository;
         this.employeeRepository = employeeRepository;
         this.clock = clock;
-    }
-
-    @Override
-    @Transactional
-    public AttendanceRecordResponse clockIn(UUID employeeId) {
-        return clockIn(employeeId, null);
     }
 
     @Override
@@ -83,12 +80,6 @@ public class AttendanceServiceImpl implements AttendanceService {
 
     @Override
     @Transactional
-    public AttendanceRecordResponse clockOut(UUID employeeId) {
-        return clockOut(employeeId, null);
-    }
-
-    @Override
-    @Transactional
     public AttendanceRecordResponse clockOut(UUID employeeId, String memo) {
         var today = LocalDate.now(clock);
         var record = attendanceRepository.findByEmployeeIdAndWorkDateAndClockOutIsNull(employeeId, today)
@@ -111,8 +102,8 @@ public class AttendanceServiceImpl implements AttendanceService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cannot edit another employee's record");
         }
 
-        var deadline = record.getWorkDate().plusDays(1).atTime(5, 0)
-                .atZone(ZoneId.of("Asia/Tokyo")).toInstant();
+        var deadline = record.getWorkDate().plusDays(1).atTime(MEMO_EDIT_DEADLINE_HOUR, 0)
+                .atZone(ZONE_TOKYO).toInstant();
         if (Instant.now(clock).isAfter(deadline)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Memo edit deadline has passed");
         }
